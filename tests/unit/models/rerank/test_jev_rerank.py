@@ -168,6 +168,24 @@ class TestJevRerankClient:
             finally:
                 client.close()
 
+    @pytest.mark.parametrize(
+        "api_base,expected",
+        [
+            ("http://127.0.0.1:11434", "http://127.0.0.1:11434/v1/systemone"),
+            ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1/systemone"),
+            ("http://127.0.0.1:11434/v1/systemone", "http://127.0.0.1:11434/v1/systemone"),
+        ],
+    )
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_local_systemone_base_normalized(self, mock_client_class, api_base, expected):
+        client = JevRerankClient(api_key="key", api_base=api_base)
+        assert client.api_url == expected
+
+    @pytest.mark.parametrize("api_base", ["", "   "])
+    def test_blank_api_base_rejected_at_construction(self, api_base):
+        with pytest.raises(ValueError, match="must not be empty"):
+            JevRerankClient(api_key="key", api_base=api_base)
+
     @pytest.mark.parametrize("level", [logging.INFO, logging.DEBUG])
     @pytest.mark.parametrize("mode", [MODE_NOUL, MODE_CHOICE])
     @patch("openviking.models.rerank.jev_rerank.httpx.Client")
@@ -539,9 +557,31 @@ class TestJevRerankConfig:
         )
         assert config._effective_provider() == "jev"
 
+    def test_jev_auto_detected_from_systemone_path(self):
+        config = RerankConfig(api_key="key", api_base="http://127.0.0.1:11434/v1/systemone")
+        assert config._effective_provider() == "jev"
+
+    def test_jev_auto_detected_from_systemone_path_with_trailing_slash(self):
+        config = RerankConfig(api_key="key", api_base="http://127.0.0.1:11434/v1/systemone/")
+        assert config._effective_provider() == "jev"
+
+    def test_bare_local_base_is_not_auto_detected_as_jev(self):
+        config = RerankConfig(api_key="key", api_base="http://127.0.0.1:11434")
+        assert config._effective_provider() == "openai"
+
     def test_plain_vercel_base_is_not_jev(self):
         config = RerankConfig(api_key="key", api_base="https://ai-gateway.vercel.sh/v1")
         assert config._effective_provider() == "openai"
+
+    @pytest.mark.parametrize("api_base", ["", "   "])
+    def test_blank_api_base_rejected(self, api_base):
+        with pytest.raises(ValueError, match="api_base must not be empty"):
+            RerankConfig(provider="jev", api_key="key", api_base=api_base)
+
+    def test_blank_api_base_allowed_for_provider_that_ignores_it(self):
+        # Templated/ignored api_base must not break a non-URL provider.
+        config = RerankConfig(provider="vikingdb", ak="a", sk="s", api_base="")
+        assert config._effective_provider() == "vikingdb"
 
     def test_jev_requires_api_key(self):
         with pytest.raises(ValueError, match="Jev"):

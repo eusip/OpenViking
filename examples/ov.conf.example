@@ -276,11 +276,34 @@
         "model": "typesafe-ai/jev",
         "threshold": 0.1
     },
+    "rerank_jev_local_example": {
+        "_comment": "Any System One-compatible endpoint (e.g. a local decision-model server). A bare origin or /v1 base needs provider 'jev'; a full /v1/systemone URL auto-detects.",
+        "provider": "jev",
+        "api_key": "{systemone-api-key}",
+        "api_base": "http://127.0.0.1:{port}",
+        "model": "{decision-model-id}",
+        "mode": "noul",
+        "threshold": 0.5,
+        "timeout": 60,
+        "log_payloads": false
+    },
     "rules": {
         "jev_rule_matcher": {
             "provider": "typesafe",
             "api_key": "{your-typesafe-api-key}",
             "timeout": 30,
+            "log_payloads": false
+        },
+        "scenario_irrelevance_threshold": 0.9
+    },
+    "rules_local_example": {
+        "_comment": "Rule matcher against the same local System One endpoint: provider 'custom' + api_base.",
+        "jev_rule_matcher": {
+            "provider": "custom",
+            "api_key": "{systemone-api-key}",
+            "api_base": "http://127.0.0.1:{port}",
+            "model": "{decision-model-id}",
+            "timeout": 60,
             "log_payloads": false
         },
         "scenario_irrelevance_threshold": 0.9

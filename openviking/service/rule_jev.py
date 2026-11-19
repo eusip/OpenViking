@@ -10,6 +10,7 @@ import httpx
 
 from openviking.models.jev import (
     MODE_NOUL,
+    normalize_systemone_url,
     resolve_jev_target,
     validate_jev_probability,
 )
@@ -46,7 +47,10 @@ class _JevJudgeClient:
     log_name = "JevJudge"
 
     def __init__(self, config) -> None:
-        self.api_url, self.model_name, extra_headers = resolve_jev_target(config)
+        api_url, self.model_name, extra_headers = resolve_jev_target(config)
+        # Normalize for every provider: idempotent on existing full URLs, and it
+        # lets a custom bare base resolve to ``.../v1/systemone``.
+        self.api_url = normalize_systemone_url(api_url)
         self.log_payloads = config.log_payloads
         self._client = httpx.Client(
             headers={

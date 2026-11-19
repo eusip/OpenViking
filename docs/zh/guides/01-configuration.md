@@ -1234,6 +1234,31 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 }
 ```
 
+**本地 System One 端点：**
+
+任何兼容 System One 的服务都可以通过 `jev` provider 配合自定义 `api_base`
+使用（裸 origin、`/v1` 基址或完整 URL）；rerank 与 rules 都会将其规范化为
+`.../v1/systemone`，已以 `/systemone` 结尾的路径保持不变。裸 origin 或 `/v1`
+基址请显式设置 `"provider": "jev"`。Jev 端点优先级与显式 `api_url` 选项见
+[Server 配置](../configuration/01-server.md#rerank)。
+
+```json
+{
+  "rerank": {
+    "provider": "jev",
+    "api_key": "<systemone-api-key>",
+    "api_base": "http://127.0.0.1:<port>",
+    "model": "<decision-model-id>",
+    "mode": "noul",
+    "threshold": 0.5,
+    "timeout": 60,
+    "log_payloads": false
+  }
+}
+```
+
+规则匹配请把 `rules.jev_rule_matcher` 配置为 `provider: "custom"` 并使用相同的
+`api_base`。
 **参数**
 
 | 参数 | 类型 | 说明 |
@@ -1243,7 +1268,7 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 | `sk` | str | VikingDB Secret Key（仅 `vikingdb` 提供方使用） |
 | `model_name` | str | 模型名称（仅 `vikingdb` 提供方使用，默认：`doubao-seed-rerank`） |
 | `api_key` | str | API Key（用于 `openai`、`cohere` 或 `jev` 提供方） |
-| `api_base` | str | 接口基础地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai`，缺少 `/v1/systemone` 时自动追加；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`） |
+| `api_base` | str | 接口基础地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai`；裸 origin、`/v1` 基址或完整 URL 会规范化为 `.../v1/systemone`；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`） |
 | `api_url` | str 或 `null` | 仅用于 Jev：完整请求地址，原样使用并优先于 `api_base`；未配置或 `null` 时保留 `api_base` 行为 |
 | `model` | str | 模型名称（用于 OpenAI 兼容、LiteLLM 或 `jev` 提供方） |
 | `mode` | `"noul"`、`"choice"` 或 `null` | Jev Rerank 模式；省略或 `null` 时使用 `"noul"` |

@@ -195,7 +195,7 @@ filtering and Rule applicability. It does not configure retrieval reranking.
 |---|---|---|---|
 | `provider` | `typesafe`, `vercel`, `openrouter`, `custom` | `typesafe` | Select endpoint and model defaults |
 | `api_key` | string | required | API key for the selected provider |
-| `api_base` | URL / `null` | provider default | Complete System One request URL; an explicit value is used unchanged |
+| `api_base` | URL / `null` | provider default | System One base or complete URL; normalized to `.../v1/systemone` (a path already ending in `/systemone` is kept) |
 | `model` | string / `null` | provider default | Model name or endpoint ID; required for `custom` |
 | `timeout` | number | `30` | HTTP request timeout in seconds |
 | `extra_headers` | object / `null` | `null` | Additional HTTP request headers |
@@ -209,7 +209,9 @@ filtering and Rule applicability. It does not configure retrieval reranking.
 | `custom` | none | none | Requires both `api_base` and `model` |
 
 `api_base` and `model` override provider defaults independently. An explicit
-`api_base` is the complete POST URL and is never modified, including for `custom`.
+`api_base` may be the service root, a `/v1` base, or a complete System One URL;
+it is normalized to `.../v1/systemone`, and a path already ending in
+`/systemone` is kept unchanged. This applies to `custom` and to every provider.
 `extra_headers` extends provider headers and can override a provider default.
 Rule matching always uses independent Noul judgments, so it has no `mode`,
 `threshold`, or `max_input_tokens` setting. Configure Scenario filtering with

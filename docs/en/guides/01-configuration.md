@@ -1226,6 +1226,32 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 }
 ```
 
+**Local System One endpoint:**
+
+Any System One-compatible server works through the `jev` provider with a custom
+`api_base` (a bare origin, a `/v1` base, or a complete URL); it is normalized to
+`.../v1/systemone` for rerank and rules, and a path already ending in
+`/systemone` is kept. Set `"provider": "jev"` for a bare origin or `/v1` base.
+See [Server Configuration](../configuration/01-server.md#rerank) for Jev
+endpoint precedence and the explicit `api_url` option.
+
+```json
+{
+  "rerank": {
+    "provider": "jev",
+    "api_key": "<systemone-api-key>",
+    "api_base": "http://127.0.0.1:<port>",
+    "model": "<decision-model-id>",
+    "mode": "noul",
+    "threshold": 0.5,
+    "timeout": 60,
+    "log_payloads": false
+  }
+}
+```
+
+For rules, configure `rules.jev_rule_matcher` with `provider: "custom"` and the
+same `api_base`.
 **Parameters**
 
 | Parameter | Type | Description |
@@ -1235,7 +1261,7 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
 | `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
+| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai`; a bare origin, `/v1` base, or complete URL is normalized to `.../v1/systemone`; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
 | `api_url` | str or `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`. Omission or `null` retains `api_base` behavior |
 | `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |

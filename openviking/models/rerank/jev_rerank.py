@@ -152,6 +152,7 @@ class JevRerankClient(RerankBase):
         )
         self.api_key = api_key
         self.model_name = model_name
+        # Keep the resolved base alongside the endpoint for callers that read it.
         self.api_base = api_base.rstrip("/")
         self.api_url = resolve_jev_api_url(self.api_base, api_url)
         self.timeout = timeout

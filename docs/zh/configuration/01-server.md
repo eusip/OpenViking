@@ -195,7 +195,7 @@ Rule 编译始终以 `thinking=true` 调用专用 Compiler 或回退的账户默
 |---|---|---|---|
 | `provider` | `typesafe`、`vercel`、`openrouter`、`custom` | `typesafe` | 选择 endpoint 和 model 默认值 |
 | `api_key` | string | 必填 | 所选 provider 的 API Key |
-| `api_base` | URL / `null` | provider 默认值 | 完整的 System One 请求 URL；显式配置的值会原样使用 |
+| `api_base` | URL / `null` | provider 默认值 | System One 基址或完整 URL；会规范化为 `.../v1/systemone`（已以 `/systemone` 结尾的路径保持不变） |
 | `model` | string / `null` | provider 默认值 | 模型名或 Endpoint ID；`custom` 必填 |
 | `timeout` | number | `30` | HTTP 请求超时秒数 |
 | `extra_headers` | object / `null` | `null` | 附加 HTTP 请求头 |
@@ -208,8 +208,10 @@ Rule 编译始终以 `thinking=true` 调用专用 Compiler 或回退的账户默
 | `openrouter` | `https://openrouter.ai/api/v1/systemone` | `jev-latest` | OpenRouter System One API |
 | `custom` | 无 | 无 | 必须同时配置 `api_base` 和 `model` |
 
-`api_base` 和 `model` 可分别覆盖 provider 默认值。显式配置的 `api_base` 是完整
-POST URL，任何 provider（包括 `custom`）都不会修改它或追加后缀。
+`api_base` 和 `model` 可分别覆盖 provider 默认值。显式配置的 `api_base` 可以是
+服务根地址、`/v1` 基址或完整的 System One URL；会统一规范化为
+`.../v1/systemone`，已以 `/systemone` 结尾的路径保持不变；对 `custom` 和所有
+provider 均适用。
 `extra_headers` 会扩展 provider 请求头，也可以覆盖默认请求头。Rule 匹配固定使用
 独立 Noul 判断，因此不再包含 `mode`、`threshold` 或 `max_input_tokens` 配置。
 Scenario 过滤阈值由 `rules.scenario_irrelevance_threshold` 配置；
