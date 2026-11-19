@@ -200,7 +200,8 @@ def test_rule_jev_sends_rule_state_and_clause_criteria(mock_client_class):
         RuleJevScore(applies_when=0.91, exception=0.12)
     ]
     call = mock_client_class.return_value.post.call_args
-    assert call.args == ("https://gateway.example.com/custom-rule-judge/",)
+    # The resolved URL is normalized to the System One endpoint for every provider.
+    assert call.args == ("https://gateway.example.com/custom-rule-judge/v1/systemone",)
     request = call.kwargs["json"]
     assert request["state"] == {
         "task_context": "Deploy production configuration.",
@@ -322,4 +323,53 @@ def test_rule_jev_unconditional_rules_do_not_request_judgment(mock_client_class)
         == [RuleJevScore(applies_when=1.0, exception=0.0)] * 2
     )
     mock_client_class.return_value.post.assert_not_called()
+    client.close()
+
+
+@pytest.mark.parametrize(
+    "api_base,expected",
+    [
+        ("http://127.0.0.1:11434", "http://127.0.0.1:11434/v1/systemone"),
+        ("http://127.0.0.1:11434/", "http://127.0.0.1:11434/v1/systemone"),
+        ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1/systemone"),
+        ("http://127.0.0.1:11434/v1/systemone", "http://127.0.0.1:11434/v1/systemone"),
+        (
+            "http://127.0.0.1:11434/v1/systemone/",
+            "http://127.0.0.1:11434/v1/systemone",
+        ),
+        # A complete nonstandard endpoint is preserved.
+        ("https://host/api/v2/systemone", "https://host/api/v2/systemone"),
+    ],
+)
+@patch("openviking.service.rule_jev.httpx.Client")
+def test_scenario_jev_custom_base_normalizes_endpoint(mock_client_class, api_base, expected):
+    response = MagicMock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"answers": {"unrelated_0": {"type": "noul", "noul": 0.2}}}
+    mock_client_class.return_value.post.return_value = response
+    config = JevConfig(provider="custom", api_key="key", api_base=api_base, model="d3-mini-oQ8e")
+
+    client = ScenarioJevClient.from_config(config)
+
+    assert client is not None
+    assert client.api_url == expected
+    client.judge_scenarios("task", ["scenario"])
+    assert mock_client_class.return_value.post.call_args.args == (expected,)
+    client.close()
+
+
+@pytest.mark.parametrize(
+    "provider,expected",
+    [
+        ("typesafe", "https://api.typesafe.ai/v1/systemone"),
+        ("vercel", "https://ai-gateway.vercel.sh/typesafe/v1/systemone"),
+        ("openrouter", "https://openrouter.ai/api/v1/systemone"),
+    ],
+)
+@patch("openviking.service.rule_jev.httpx.Client")
+def test_rule_jev_provider_defaults_unchanged(mock_client_class, provider, expected):
+    client = RuleJevClient.from_config(JevConfig(provider=provider, api_key="key"))
+
+    assert client is not None
+    assert client.api_url == expected
     client.close()

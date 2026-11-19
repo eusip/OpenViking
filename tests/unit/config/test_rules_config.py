@@ -11,6 +11,34 @@ def test_rule_cleanup_defaults_to_thirty_day_interval():
     assert config.rules.archived_cleanup_interval_seconds == 30 * 24 * 60 * 60
 
 
+def test_openviking_config_parses_local_systemone_blocks():
+    config = OpenVikingConfig.from_dict(
+        {
+            "rerank": {
+                "provider": "jev",
+                "api_key": "key",
+                "api_base": "http://127.0.0.1:11434",
+                "model": "d3-mini-oQ8e",
+                "mode": "noul",
+            },
+            "rules": {
+                "jev_rule_matcher": {
+                    "provider": "custom",
+                    "api_key": "key",
+                    "api_base": "http://127.0.0.1:11434",
+                    "model": "d3-mini-oQ8e",
+                }
+            },
+        }
+    )
+
+    assert config.rerank._effective_provider() == "jev"
+    assert config.rerank.model == "d3-mini-oQ8e"
+    assert config.rules.jev_rule_matcher is not None
+    assert config.rules.jev_rule_matcher.provider == "custom"
+    assert config.rules.jev_rule_matcher.resolved_model() == "d3-mini-oQ8e"
+
+
 def test_openviking_config_accepts_dedicated_rule_models():
     config = OpenVikingConfig.from_dict(
         {

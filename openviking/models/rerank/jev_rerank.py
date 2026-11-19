@@ -25,6 +25,7 @@ from openviking.models.jev import (
     DEFAULT_SYSTEM_ONE_API_BASE,
     MODE_CHOICE,
     MODE_NOUL,
+    normalize_systemone_url,
     resolve_jev_target,
     validate_jev_probability,
 )
@@ -149,12 +150,9 @@ class JevRerankClient(RerankBase):
         )
         self.api_key = api_key
         self.model_name = model_name
+        # Keep the resolved base alongside the endpoint for callers that read it.
         self.api_base = api_base.rstrip("/")
-        self.api_url = (
-            self.api_base
-            if self.api_base.endswith("/v1/systemone")
-            else f"{self.api_base}/v1/systemone"
-        )
+        self.api_url = normalize_systemone_url(api_base)
         self.timeout = timeout
         self.log_payloads = log_payloads
         self.provider = "jev"

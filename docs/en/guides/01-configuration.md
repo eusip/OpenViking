@@ -1257,6 +1257,34 @@ Notes for Vercel:
 - `api_base` must include the `/typesafe` suffix. `https://ai-gateway.vercel.sh/v1`
   is Vercel's own evaluate protocol and is not supported by the adapter.
 
+**Local System One endpoint:**
+
+Any System One-compatible server works through the `jev` provider with a custom
+`api_base`; there is no separate local provider. `api_base` may be a bare origin,
+a `/v1` base, or a full endpoint — it is normalized to one System One endpoint by
+both the rerank and rules clients. A base whose path already ends in
+`/systemone` is treated as complete. Set `"provider": "jev"` explicitly for a bare
+origin or a `/v1` base; only a base ending in `/v1/systemone` is auto-detected.
+
+```json
+{
+  "rerank": {
+    "provider": "jev",
+    "api_key": "<systemone-api-key>",
+    "api_base": "http://127.0.0.1:<port>",
+    "model": "<decision-model-id>",
+    "mode": "noul",
+    "threshold": 0.5,
+    "timeout": 60,
+    "log_payloads": false
+  }
+}
+```
+
+Use the model id your server serves (for example `d3-mini-oQ8e` from the vLLM-SR
+Decision 3.0 family). For rules, configure `rules.jev_rule_matcher` with
+`provider: "custom"` and the same `api_base`; see the Rules guide.
+
 The Jev adapter supports two scoring modes:
 
 - `noul` (default): one independent relevance question per document, using its returned yes
@@ -1297,7 +1325,7 @@ using Choice through MCP.
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
 | `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Complete endpoint URL (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai/v1/systemone`, Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`; custom Jev URLs are used unchanged) |
+| `api_base` | str | Endpoint URL (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai/v1/systemone`, Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`). A custom Jev base may be a bare origin, a `/v1` base, or a full `/v1/systemone` URL; it is normalized to `.../v1/systemone` |
 | `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |
 | `candidates_visible` | bool | Jev Noul only. Default: `false`, isolating each candidate in its own question. Explicit `true` shares candidates in state. Choice ignores this option. |
