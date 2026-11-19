@@ -1042,6 +1042,33 @@ ollama pull guoxuter/ov_intent_analysis_sft:v7_q8
 
 这样可以用小模型承担检索规划，同时保留更强的 `vlm` 处理语义提取、记忆提取和多模态内容。延迟需按模型、硬件和请求负载测量。
 
+#### query_planner_decision
+
+查询规划中“有界”部分的可选决策模型后端。它向 System One 模型询问消息是否自包含、目标是哪种上下文类型以及优先级，然后返回一个以原消息文本作为查询的单查询计划。它先于 `query_planner` 执行；当它不确定、消息依赖上文或端点失败时，改由现有规划器执行。决策层不生成查询文本。
+
+```json
+{
+  "query_planner_decision": {
+    "enabled": false,
+    "api_base": "http://127.0.0.1:<port>",
+    "api_key": "<systemone-api-key>",
+    "model": "<decision-model-id>",
+    "fallback_to_vlm": true,
+    "min_confidence": 0.85,
+    "timeout_s": 2.0
+  }
+}
+```
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `enabled` | bool | 总开关，默认关闭。 |
+| `api_base` / `api_key` / `model` | str | System One 端点、Bearer 密钥与决策模型 ID，启用时必填。 |
+| `fallback_to_vlm` | bool | 必须为 `true`；决策层无法生成查询文本。 |
+| `min_confidence` | float | 自包含与上下文类型判断的最低置信度；低于该值时改用 VLM 规划器。 |
+| `timeout_s` | float | 单次请求超时；超时后改用 VLM 规划器。 |
+
+上下文类型为 `none` 时同样回退到已配置的规划器，而不是跳过检索。请求会发送当前消息、截断后的会话摘要、最近五轮对话以及目标摘要。该配置块与 `rerank` 一样属于集群级配置，不支持按 Account 覆盖。
 
 ### feishu
 

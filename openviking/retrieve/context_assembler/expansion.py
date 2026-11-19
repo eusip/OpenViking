@@ -15,6 +15,7 @@ from typing import Any, List, Tuple
 from openviking.config.vlm import VLMHandle
 from openviking.retrieve.context_assembler.params import MAX_PLANNED_QUERIES
 from openviking.retrieve.intent_analyzer import IntentAnalyzer
+from openviking.retrieve.planner_decision import build_query_planner_decision
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
 
@@ -84,6 +85,7 @@ async def expand_queries(
         analyzer = IntentAnalyzer(
             max_recent_messages=RECENT_MESSAGES,
             query_planner=planner,
+            decision_planner=build_query_planner_decision(),
         )
         plan = await asyncio.wait_for(
             analyzer.analyze(

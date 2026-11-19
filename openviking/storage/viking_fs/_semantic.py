@@ -576,6 +576,7 @@ class _SemanticMixin:
 
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
         from openviking.retrieve.intent_analyzer import IntentAnalyzer
+        from openviking.retrieve.planner_decision import build_query_planner_decision
         from openviking_cli.retrieve import FindResult, QueryPlan, TypedQuery
 
         primary_target_uri = retrieval_targets.first_explicit_directory
@@ -631,6 +632,7 @@ class _SemanticMixin:
                 analyzer = IntentAnalyzer(
                     max_recent_messages=5,
                     query_planner=await self._vlm_resolver.get_query_planner(real_ctx.account_id),
+                    decision_planner=build_query_planner_decision(),
                 )
                 with telemetry.measure("search.intent_analysis"):
                     query_plan = await asyncio.wait_for(

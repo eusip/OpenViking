@@ -1054,6 +1054,42 @@ For `ollama/guoxuter/ov_intent_analysis_sft:v7_q8` (and `v4_q8`), OpenViking aut
 
 This lets a smaller model handle retrieval planning while a stronger `vlm` handles semantic extraction, memory extraction, and multimodal processing. Measure latency with your model, hardware, and request load.
 
+#### query_planner_decision
+
+Optional decision-model backend for the bounded parts of query planning. It asks
+a System One model whether the message is self-contained, which context type it
+targets, and its priority, then returns a one-query plan that uses the message
+text as the query. It is tried before `query_planner`; when it is unsure, the
+message needs earlier context, or the endpoint fails, the existing planner runs
+instead. The decision layer never generates query text.
+
+```json
+{
+  "query_planner_decision": {
+    "enabled": false,
+    "api_base": "http://127.0.0.1:<port>",
+    "api_key": "<systemone-api-key>",
+    "model": "<decision-model-id>",
+    "fallback_to_vlm": true,
+    "min_confidence": 0.85,
+    "timeout_s": 2.0
+  }
+}
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `enabled` | bool | Master switch. Off by default. |
+| `api_base` / `api_key` / `model` | str | System One endpoint, Bearer key, and decision model id (all required when enabled). |
+| `fallback_to_vlm` | bool | Must be `true`; the decision layer cannot generate query text. |
+| `min_confidence` | float | Minimum confidence for the self-contained and context-type answers; below it the VLM planner runs. |
+| `timeout_s` | float | Per-request timeout; on timeout the VLM planner runs. |
+
+A `none` context type also falls back to the configured planner rather than
+skipping retrieval. The endpoint receives the current message, a truncated
+session summary, the last five turns, and the target abstract. This block is
+cluster-level configuration, like `rerank`; it is not overridden per account.
+
 ### feishu
 
 Configuration for Feishu/Lark cloud document parsing. See [Resources](../api/02-resources.md) for supported URL patterns.
