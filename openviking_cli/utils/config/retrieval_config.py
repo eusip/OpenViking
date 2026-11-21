@@ -4,6 +4,7 @@
 from pydantic import BaseModel, Field
 
 from .decision_config import DecisionConfig
+from .strategy_decision_config import StrategyDecisionConfig
 
 
 class RetrievalConfig(BaseModel):
@@ -41,5 +42,12 @@ class RetrievalConfig(BaseModel):
         description=(
             "Optional decision-model gates (input, rewrite, post-recall) backed by a "
             "System One endpoint. Off by default; fail-open."
+        ),
+    )
+    strategy_decision: StrategyDecisionConfig = Field(
+        default_factory=StrategyDecisionConfig,
+        description=(
+            "Optional decision-model policy layer that picks a named retrieval profile "
+            "(search type and rerank preference) per query. Off by default; fail-open."
         ),
     )

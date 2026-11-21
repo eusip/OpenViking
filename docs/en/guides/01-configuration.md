@@ -1362,6 +1362,52 @@ expansion for that turn (`stats.query_expansion` reports `"skipped"`). These
 gates apply to context assembly (`mode="context"`); the plain `search()`/`find()`
 paths are unchanged.
 
+#### retrieval.strategy_decision
+
+Optional policy layer that chooses a named retrieval profile per query. The
+decision model only picks a profile name; each profile's `search_type` and
+`rerank` preference live in this config. Profiles use the two implemented search
+types, `semantic` and `keywords`. The layer replaces the default `semantic`
+search type, but an explicit `keywords` request is kept unless
+`respect_explicit` is `false`. Off by default and fail-open: on any error or low
+confidence the `fallback` profile (if any) applies, otherwise the request is
+unchanged.
+
+```json
+{
+  "retrieval": {
+    "strategy_decision": {
+      "enabled": false,
+      "api_base": "http://127.0.0.1:<port>",
+      "api_key": "<systemone-api-key>",
+      "model": "<decision-model-id>",
+      "min_confidence": 0.8,
+      "timeout_s": 2.0,
+      "profiles": {
+        "semantic": { "search_type": "semantic", "rerank": true },
+        "keywords": { "search_type": "keywords", "rerank": false }
+      },
+      "fallback": "semantic",
+      "respect_explicit": true
+    }
+  }
+}
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `enabled` | bool | Master switch. Off by default. |
+| `api_base` / `api_key` / `model` | str | System One endpoint, Bearer key, and decision model id (all required when enabled). |
+| `profiles` | object | Named profiles the model may choose from; each has `search_type` and `rerank`. |
+| `fallback` | str | Profile used when the decision is unavailable; must name a profile. Omit to leave the request unchanged on failure. |
+| `respect_explicit` | bool | Keep an explicit `keywords` search type instead of overriding it. Default `true`. An explicit `semantic` is indistinguishable from the default and may be overridden. |
+| `min_confidence` | float | Minimum confidence for the chosen profile. |
+| `timeout_s` | float | Per-request timeout. |
+
+The chosen profile is reported under `stats.strategy_decision` in context
+assembly. The `rerank` preference applies to context assembly; the list
+`search()` path applies the chosen `search_type` only, and `find()` is unchanged.
+
 ### grep
 
 Grep engine configuration for content pattern search. These settings are server-side only and cannot be overridden per-request.

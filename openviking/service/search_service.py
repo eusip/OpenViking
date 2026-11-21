@@ -114,6 +114,21 @@ class SearchService:
             logger.warning("Decision gates unavailable: %s", exc)
             return None
 
+    def strategy_decision(self):
+        """The configured retrieval-strategy policy layer, or None."""
+        if not self._viking_fs or self._viking_fs.retrieval_config is None:
+            return None
+        config = getattr(self._viking_fs.retrieval_config, "strategy_decision", None)
+        if config is None or not config.is_available():
+            return None
+        from openviking.retrieve.strategy_decision import StrategyDecision
+
+        try:
+            return StrategyDecision(config)
+        except Exception as exc:  # noqa: BLE001 - policy layer must never break retrieval
+            logger.warning("Strategy decision unavailable: %s", exc)
+            return None
+
     def context_reranker(self) -> Optional[Reranker]:
         """The reranker context assembly applies to its merged candidates, if any.
 
@@ -244,6 +259,21 @@ class SearchService:
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
         _validate_query(query, resolved_image_url, filter if search_as_item else None, item_tags)
         _reject_system_targets(target_uri)
+
+        # Optional strategy policy layer: it may replace the default "semantic"
+        # search type, but never an explicit keywords request.
+        strategy = self.strategy_decision()
+        if strategy is not None and query.strip() and not resolved_image_url:
+            try:
+                choice = await strategy.choose(query)
+            except Exception as exc:  # noqa: BLE001 - policy layer must fail open
+                logger.warning("Strategy decision failed open: %s", type(exc).__name__)
+                choice = None
+            if choice is not None and not (
+                strategy.config.respect_explicit and search_type != "semantic"
+            ):
+                search_type = choice.search_type
+
         if search_type == "keywords" and not search_as_item:
             await self.ensure_keywords_search_supported(ctx)
         viking_fs = self._ensure_initialized()
