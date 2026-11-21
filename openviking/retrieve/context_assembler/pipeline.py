@@ -97,6 +97,18 @@ def _decision_gates(service: Any):
         return None
 
 
+def _strategy_decision(service: Any):
+    """The server's opt-in retrieval-strategy policy layer, or None."""
+    factory = getattr(service.search, "strategy_decision", None)
+    if not callable(factory):
+        return None
+    try:
+        return factory()
+    except Exception as exc:
+        logger.warning("Strategy decision unavailable, continuing without it: %s", exc)
+        return None
+
+
 def _filter_candidates_by_decision(
     candidates: list,
     probability_by_index: dict,
@@ -211,18 +223,46 @@ async def assemble_context(
 ) -> AssembleResult:
     """Run the full assembly pipeline for one request."""
     validate_event_time_decay_request(params.events_time_decay_protection)
-    if params.search_type == "keywords":
-        if params.image_url:
-            from openviking_cli.exceptions import InvalidArgumentError
-
-            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
-        await service.search.ensure_keywords_search_supported(ctx)
     quotas = normalize_quotas(params.quotas, params.purpose)
     penalties = normalize_penalties(params.other_peer_penalty)
 
     intent_checker = getattr(service.search, "is_intent_enabled", None)
     intent_enabled = intent_checker() if callable(intent_checker) else True
     expansion_mode = params.query_expansion if intent_enabled else "off"
+
+    # Strategy policy layer: choose a retrieval profile before recall. It only
+    # replaces the default "semantic" search type; an explicit keywords request
+    # is kept when respect_explicit is on.
+    strategy = _strategy_decision(service)
+    effective_search_type = params.search_type
+    strategy_stats: Dict[str, Any] = {}
+    rerank_preference: Optional[bool] = None
+    if strategy is not None and params.query.strip() and not params.image_url:
+        try:
+            choice = await strategy.choose(params.query)
+        except Exception as exc:  # noqa: BLE001 - policy layer must never break retrieval
+            logger.warning("Strategy decision failed open: %s", type(exc).__name__)
+            choice = None
+        if choice is not None:
+            explicit = effective_search_type != "semantic"
+            if not (strategy.config.respect_explicit and explicit):
+                effective_search_type = choice.search_type
+            rerank_preference = choice.rerank
+            strategy_stats = {
+                "profile": choice.profile,
+                "search_type": effective_search_type,
+                "rerank": choice.rerank,
+                "status": choice.status,
+                "confidence": choice.confidence,
+            }
+
+    # Keyword support is validated on the effective search type.
+    if effective_search_type == "keywords":
+        if params.image_url:
+            from openviking_cli.exceptions import InvalidArgumentError
+
+            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        await service.search.ensure_keywords_search_supported(ctx)
 
     # Input gate: run before session load and query expansion so a confident
     # "no stored context needed" skips the whole retrieval cost. Shadow mode
@@ -269,6 +309,11 @@ async def assemble_context(
                         digest="",
                         stats={
                             "decision": decision_stats,
+                            **(
+                                {"strategy_decision": strategy_stats or {"status": "none"}}
+                                if strategy is not None
+                                else {}
+                            ),
                             "purpose": params.purpose,
                             "query_expansion": "skipped",
                             "planned_queries": [params.query],
@@ -333,6 +378,8 @@ async def assemble_context(
     cooled = ledger.cooled_uris() if ledger else set()
     excluded = normalize_exclude_uris(params.exclude_uris)
     reranker = _context_reranker(service, params)
+    if reranker is not None and rerank_preference is False:
+        reranker = None
 
     # The fan-out below embeds each planned query once per (query, target)
     # find, so wrap it in the request-scoped query embedding cache: sibling
@@ -348,7 +395,7 @@ async def assemble_context(
             filter=params.filter,
             image_url=params.image_url,
             events_time_decay_protection=params.events_time_decay_protection,
-            search_type=params.search_type,
+            search_type=effective_search_type,
             peer_scope=params.peer_scope,
             penalties=penalties,
             excluded=excluded,
@@ -471,6 +518,8 @@ async def assemble_context(
     # off configuration leaves the stats shape byte-identical to before.
     if gates is not None:
         stats["decision"] = decision_stats
+    if strategy is not None:
+        stats["strategy_decision"] = strategy_stats or {"status": "none"}
     return AssembleResult(
         entries=plan.entries,
         rendered=rendered,
