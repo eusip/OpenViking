@@ -6,7 +6,7 @@ Intent analyzer for OpenViking retrieval.
 Analyzes session context to generate query plans.
 """
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from openviking.config.vlm import VLMHandle
 from openviking.message import Message
@@ -49,12 +49,24 @@ class IntentAnalyzer:
     # Limit content length (about 10000 tokens)
     MAX_COMPRESSION_SUMMARY_CHARS = 30000
 
-    def __init__(self, max_recent_messages: int = 5, *, query_planner: VLMHandle):
-        """Initialize intent analyzer."""
+    def __init__(
+        self,
+        max_recent_messages: int = 5,
+        *,
+        query_planner: VLMHandle,
+        decision_planner: Optional[Any] = None,
+    ):
+        """Initialize intent analyzer.
+
+        ``decision_planner`` is an optional decision-model backend. When present
+        it is tried first and the VLM planner is the fallback whenever it is
+        unsure or unavailable.
+        """
         if query_planner is None:
             raise ValueError("IntentAnalyzer requires an explicitly resolved query planner")
         self.max_recent_messages = max_recent_messages
         self.query_planner = query_planner
+        self.decision_planner = decision_planner
 
     async def analyze(
         self,
@@ -73,6 +85,23 @@ class IntentAnalyzer:
             context_type: Constrained context type (only generate queries for this type)
             target_abstract: Target directory abstract for more precise queries
         """
+        if self.decision_planner is not None:
+            try:
+                decision_plan = await self.decision_planner.analyze(
+                    compression_summary=compression_summary,
+                    messages=messages,
+                    current_message=current_message,
+                    context_type=context_type,
+                    target_abstract=target_abstract,
+                )
+            except Exception as exc:  # noqa: BLE001 - fall back to the VLM planner
+                logger.warning(
+                    "Decision planner failed (%s); using VLM planner", type(exc).__name__
+                )
+                decision_plan = None
+            if decision_plan is not None:
+                return decision_plan
+
         query_planner = self.query_planner
 
         # Build context prompt. Some fine-tuned planner models expect a compact

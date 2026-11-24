@@ -54,6 +54,7 @@ from .parser_config import (
     VideoConfig,
     WebFeedConfig,
 )
+from .planner_decision_config import PlannerDecisionConfig
 from .prompts_config import PromptsConfig
 from .queue_worker_config import QueueWorkersConfig
 from .rerank_config import RerankConfig
@@ -265,6 +266,14 @@ class OpenVikingConfig(BaseModel):
         description=(
             "Optional lightweight model configuration for retrieval intent analysis and query "
             "planning. Falls back to vlm when unset or empty."
+        ),
+    )
+
+    query_planner_decision: Optional[PlannerDecisionConfig] = Field(
+        default=None,
+        description=(
+            "Optional decision-model backend for the bounded parts of query planning "
+            "(context type, priority). Always falls back to query_planner/vlm."
         ),
     )
 
