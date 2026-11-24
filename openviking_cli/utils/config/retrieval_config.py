@@ -3,6 +3,8 @@
 
 from pydantic import BaseModel, Field
 
+from .decision_config import DecisionConfig
+
 
 class RetrievalConfig(BaseModel):
     """Configuration for query planning and context assembly."""
@@ -32,5 +34,12 @@ class RetrievalConfig(BaseModel):
             "Whether search(mode='context') reranks its merged candidates with the configured "
             "rerank model before quota allocation and budgeting. Needs a usable rerank "
             "config; false keeps context mode on vector scores."
+        ),
+    )
+    decision: DecisionConfig = Field(
+        default_factory=DecisionConfig,
+        description=(
+            "Optional decision-model gates (input, rewrite, post-recall) backed by a "
+            "System One endpoint. Off by default; fail-open."
         ),
     )

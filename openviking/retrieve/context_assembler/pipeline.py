@@ -85,6 +85,124 @@ def _context_reranker(service: Any, params: AssembleParams) -> Optional[Reranker
         return None
 
 
+def _decision_gates(service: Any):
+    """The server's opt-in retrieval decision gates, or None."""
+    factory = getattr(service.search, "decision_gates", None)
+    if not callable(factory):
+        return None
+    try:
+        return factory()
+    except Exception as exc:
+        logger.warning("Decision gates unavailable, continuing without them: %s", exc)
+        return None
+
+
+def _filter_candidates_by_decision(
+    candidates: list,
+    probability_by_index: dict,
+    threshold_drop: float,
+) -> tuple[list, int]:
+    """Drop candidates whose irrelevance probability meets the threshold."""
+    kept: list = []
+    dropped = 0
+    for index, candidate in enumerate(candidates):
+        probability = probability_by_index.get(index)
+        if probability is not None and probability >= threshold_drop:
+            dropped += 1
+            continue
+        kept.append(candidate)
+    return kept, dropped
+
+
+async def _apply_post_recall_filter(
+    gates: Any, params: AssembleParams, candidates: list, rerank_used: bool
+):
+    """Filter merged candidates by decision-model irrelevance.
+
+    Skipped when a reranker already scored the pool (no double scoring) or when
+    there is nothing to judge. In ``shadow`` mode this reports ``would_drop`` but
+    returns the candidates unchanged.
+    """
+    post_mode = gates.mode_for("post_recall")
+    kept_all = len(candidates)
+    if not params.query.strip() or params.image_url or not candidates:
+        return candidates, {
+            "mode": post_mode,
+            "status": "disabled",
+            "dropped": 0,
+            "kept": kept_all,
+        }
+    if rerank_used:
+        return candidates, {
+            "mode": post_mode,
+            "status": "skipped_rerank",
+            "dropped": 0,
+            "kept": kept_all,
+        }
+    # A candidate with no abstract is kept unjudged: an empty document would be
+    # scored "clearly unrelated" for the wrong reason. Only judge candidates
+    # that carry an abstract, and report both counts.
+    indexed = [
+        (index, candidate)
+        for index, candidate in enumerate(candidates)
+        if (candidate.abstract or "").strip()
+    ]
+    skipped_empty = len(candidates) - len(indexed)
+    if not indexed:
+        return candidates, {
+            "mode": post_mode,
+            "status": "skipped_empty",
+            "dropped": 0,
+            "kept": kept_all,
+            "judged": 0,
+            "skipped_empty": skipped_empty,
+        }
+
+    try:
+        probabilities, status = await gates.filter_recall(
+            params.query,
+            [candidate.abstract for _, candidate in indexed],
+            uris=[candidate.uri for _, candidate in indexed],
+        )
+    except Exception as exc:  # noqa: BLE001 - gates must never break retrieval
+        logger.warning("Post-recall decision filter failed open: %s", type(exc).__name__)
+        probabilities, status = None, "failed"
+    if probabilities is None or len(probabilities) != len(indexed):
+        return candidates, {
+            "mode": post_mode,
+            "status": status,
+            "dropped": 0,
+            "kept": kept_all,
+            "judged": len(indexed),
+            "skipped_empty": skipped_empty,
+        }
+
+    probability_by_index = {
+        original: probabilities[position] for position, (original, _) in enumerate(indexed)
+    }
+    if post_mode == "enforce":
+        kept, dropped = _filter_candidates_by_decision(
+            candidates, probability_by_index, gates.config.threshold_drop
+        )
+        return kept, {
+            "mode": post_mode,
+            "status": status,
+            "dropped": dropped,
+            "kept": len(kept),
+            "judged": len(indexed),
+            "skipped_empty": skipped_empty,
+        }
+    would_drop = sum(1 for p in probabilities if p >= gates.config.threshold_drop)
+    return candidates, {
+        "mode": post_mode,
+        "status": status,
+        "would_drop": would_drop,
+        "kept": kept_all,
+        "judged": len(indexed),
+        "skipped_empty": skipped_empty,
+    }
+
+
 async def assemble_context(
     *,
     service: Any,
@@ -105,6 +223,68 @@ async def assemble_context(
     intent_checker = getattr(service.search, "is_intent_enabled", None)
     intent_enabled = intent_checker() if callable(intent_checker) else True
     expansion_mode = params.query_expansion if intent_enabled else "off"
+
+    # Input gate: run before session load and query expansion so a confident
+    # "no stored context needed" skips the whole retrieval cost. Shadow mode
+    # records the decision without changing output.
+    gates = _decision_gates(service)
+    decision_stats: Dict[str, Any] = {}
+    input_mode = gates.mode_for("input_gate") if gates is not None else None
+    if gates is not None and params.query.strip() and not params.image_url and not params.filter:
+        if params.dedup_turns > 0:
+            # The caller explicitly asked for cross-turn dedup bookkeeping; do
+            # not skip the session/ledger work it depends on.
+            decision_stats["input_gate"] = {
+                "mode": input_mode,
+                "status": "bypassed",
+                "probability": None,
+                "skipped": False,
+            }
+        else:
+            try:
+                input_result = await gates.input(params.query)
+            except Exception as exc:  # noqa: BLE001 - gates must never break retrieval
+                logger.warning("Input decision gate failed open: %s", type(exc).__name__)
+                input_result = None
+            if input_result is None:
+                decision_stats["input_gate"] = {
+                    "mode": input_mode,
+                    "status": "failed",
+                    "probability": None,
+                    "skipped": False,
+                }
+            else:
+                would_skip = input_result.acted(gates.config.threshold_skip)
+                skipped = bool(would_skip and input_mode == "enforce")
+                decision_stats["input_gate"] = {
+                    "mode": input_mode,
+                    "status": input_result.status,
+                    "probability": input_result.probability,
+                    "skipped": skipped,
+                }
+                if skipped:
+                    return AssembleResult(
+                        entries=[],
+                        rendered="",
+                        digest="",
+                        stats={
+                            "decision": decision_stats,
+                            "purpose": params.purpose,
+                            "query_expansion": "skipped",
+                            "planned_queries": [params.query],
+                            "score_threshold": params.score_threshold,
+                            "other_peer_penalties": penalties,
+                            "rewrite": "off",
+                            "rewrite_usage": None,
+                            "dedup": {
+                                "turns": params.dedup_turns,
+                                "status": "skipped",
+                                "cooled": 0,
+                                "turn": None,
+                            },
+                        },
+                    )
+
     needs_session = bool(params.session_id) and (expansion_mode == "auto" or params.dedup_turns > 0)
     # Only the dedup ledger needs to persist state before the first capture.
     session = (
@@ -134,12 +314,14 @@ async def assemble_context(
                 session=session,
                 mode=expansion_mode,
                 planner=expansion_planner,
+                decision=gates,
             )
     else:
         queries, expansion_status = await expand_queries(
             query=params.query,
             session=session,
             mode=expansion_mode,
+            decision=gates,
         )
 
     ledger = await RecallLedger.load(
@@ -176,6 +358,22 @@ async def assemble_context(
             # expansion, so the one rerank call scores against every planned query.
             rerank_query="\n".join(queries),
         )
+
+    if gates is not None:
+        rerank_used = bool((gather_stats.get("rerank") or {}).get("used"))
+        try:
+            candidates, post_stats = await _apply_post_recall_filter(
+                gates, params, candidates, rerank_used
+            )
+        except Exception as exc:  # noqa: BLE001 - gates must never break retrieval
+            logger.warning("Post-recall decision filter failed open: %s", type(exc).__name__)
+            post_stats = {
+                "mode": gates.mode_for("post_recall"),
+                "status": "failed",
+                "dropped": 0,
+                "kept": len(candidates),
+            }
+        decision_stats["post_recall"] = post_stats
 
     # Read only the candidates whose planned tier actually needs a body: with
     # the default tiers that is the events bucket, not every hit.
@@ -269,6 +467,10 @@ async def assemble_context(
             "turn": ledger.turn if ledger else None,
         },
     }
+    # Only surface the decision block when gates actually ran, so a disabled or
+    # off configuration leaves the stats shape byte-identical to before.
+    if gates is not None:
+        stats["decision"] = decision_stats
     return AssembleResult(
         entries=plan.entries,
         rendered=rendered,
