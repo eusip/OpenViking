@@ -10,7 +10,12 @@ class RerankConfig(BaseModel):
 
     provider: Optional[str] = Field(
         default=None,
-        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+        description=(
+            "Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. "
+            "Auto-detected from config if omitted; Jev is detected from a 'typesafe' "
+            "api_base or one ending in '/v1/systemone'. Set 'jev' explicitly for a "
+            "bare System One base."
+        ),
     )
 
     # VikingDB fields
@@ -80,7 +85,9 @@ class RerankConfig(BaseModel):
         """Auto-detect provider from config fields when not explicitly set."""
         if self.provider:
             return self.provider.lower()
-        if self.api_base and "typesafe" in self.api_base:
+        if self.api_base and (
+            "typesafe" in self.api_base or self.api_base.rstrip("/").endswith("/v1/systemone")
+        ):
             return "jev"
         if self.api_key and self.api_base:
             return "openai"
@@ -96,6 +103,14 @@ class RerankConfig(BaseModel):
             raise ValueError("Rerank max_input_tokens must be 0 or at least 128")
 
         provider = self._effective_provider()
+        # Only the providers that read api_base reject a blank one; leave other
+        # providers' templated/ignored fields untouched.
+        if (
+            provider in ("openai", "jev")
+            and self.api_base is not None
+            and not self.api_base.strip()
+        ):
+            raise ValueError("Rerank api_base must not be empty")
         if provider == "jev" and self.mode is not None:
             self.mode = self.mode.strip().lower()
             if self.mode not in ("noul", "choice"):
