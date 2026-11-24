@@ -1310,6 +1310,58 @@ Session intent analysis in ordinary `search()` and query expansion in `mode="con
 
 Query expansion requires a `session_id` with content and intent analysis enabled; rewriting requires `rewrite`. Each model call has its own timeout. On failure, retrieval falls back to the original query or the unrevised result.
 
+#### retrieval.decision
+
+Optional decision-model gates backed by a System One endpoint. Off by default;
+fail-open. `mode` selects how decisions are applied:
+
+- `off` (default): gates do not run.
+- `shadow`: gates run but never change output — the input-gate and post-recall
+  decisions are reported under `stats.decision`, the rewrite decision is logged.
+  Use this to calibrate thresholds on real traffic.
+- `enforce`: a confident input-gate "self-contained" skips retrieval, a
+  confident rewrite gate skips the planner, and confident post-recall
+  irrelevance drops the candidate.
+
+```json
+{
+  "retrieval": {
+    "decision": {
+      "enabled": false,
+      "mode": "off",
+      "api_base": "http://127.0.0.1:<port>",
+      "api_key": "<systemone-api-key>",
+      "models": {
+        "input_gate": "<decision-model-id>",
+        "rewrite_gate": "<decision-model-id>",
+        "post_recall": "<decision-model-id>"
+      },
+      "threshold_skip": 0.85,
+      "threshold_drop": 0.9,
+      "timeout_s": 2.0
+    }
+  }
+}
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `enabled` | bool | Master switch. Requires `mode` to be `shadow` or `enforce`; `enabled: true` with `mode: off` does nothing. |
+| `mode` | `off`/`shadow`/`enforce` | Whether to compute only (`shadow`) or apply (`enforce`) decisions. Default: `off`. |
+| `api_base` / `api_key` | str | System One endpoint and Bearer key. |
+| `models` | object | `input_gate`, `rewrite_gate`, `post_recall` model ids (all required when enabled). |
+| `threshold_skip` | float | Probability at or above which the input/rewrite gates skip in `enforce`. |
+| `threshold_drop` | float | Irrelevance probability at or above which a candidate is dropped. |
+| `timeout_s` | float | Per-gate request timeout; on timeout the gate fails open. |
+
+The post-recall filter is skipped when reranking actually scored the pool, to
+avoid double scoring. Image queries and requests carrying a filter do not use the
+input gate, and a request with `dedup_turns > 0` bypasses it so its
+session/ledger work still runs. An enforced input-gate skip supersedes query
+expansion for that turn (`stats.query_expansion` reports `"skipped"`). These
+gates apply to context assembly (`mode="context"`); the plain `search()`/`find()`
+paths are unchanged.
+
 ### grep
 
 Grep engine configuration for content pattern search. These settings are server-side only and cannot be overridden per-request.

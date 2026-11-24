@@ -52,6 +52,7 @@ from .consts import (
     OPENVIKING_WRITE_CHECK_URI_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from .decision_config import DecisionConfig, DecisionModels
 from .embedding_config import EmbeddingConfig
 from .expiry_config import ExpiryCacheConfig, ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig, GitLocalConfig, GitS3Config
@@ -150,6 +151,8 @@ __all__ = [
     "JevConfig",
     "RerankConfig",
     "RetrievalConfig",
+    "DecisionConfig",
+    "DecisionModels",
     "RulesConfig",
     "ExpiryCacheConfig",
     "ExpiryConfig",
