@@ -89,6 +89,26 @@ class SearchService:
             return True
         return bool(self._viking_fs.retrieval_config.enable_intent)
 
+    def decision_gates(self):
+        """The configured retrieval decision gates, or None when off/unusable.
+
+        Returns a ``DecisionGates`` bound to the retrieval config's
+        ``decision`` block. Off by default; a failure to construct is logged and
+        ignored so retrieval keeps working.
+        """
+        if not self._viking_fs or self._viking_fs.retrieval_config is None:
+            return None
+        config = getattr(self._viking_fs.retrieval_config, "decision", None)
+        if config is None or not config.is_available():
+            return None
+        from openviking.retrieve.decision_gates import DecisionGates
+
+        try:
+            return DecisionGates(config)
+        except Exception as exc:  # noqa: BLE001 - gates must never break retrieval
+            logger.warning("Decision gates unavailable: %s", exc)
+            return None
+
     def context_reranker(self) -> Optional[Reranker]:
         """The reranker context assembly applies to its merged candidates, if any.
 

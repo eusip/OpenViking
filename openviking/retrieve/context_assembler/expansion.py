@@ -30,8 +30,14 @@ async def expand_queries(
     mode: str = "auto",
     timeout_s: float | None = None,
     planner: VLMHandle | None = None,
+    decision: Any | None = None,
 ) -> Tuple[List[str], str]:
-    """Return ``(queries, status)`` with the original query always first."""
+    """Return ``(queries, status)`` with the original query always first.
+
+    When decision gates are supplied, a rewrite gate asks whether the input is
+    self-contained before invoking the planner. In ``enforce`` mode a confident
+    "self-contained" skips the planner entirely; ``shadow`` only logs it.
+    """
     if mode != "auto" or session is None:
         return [query], "off"
 
@@ -49,6 +55,27 @@ async def expand_queries(
     messages = session_info.get("current_messages") or []
     if not summary and not messages:
         return [query], "off"
+
+    rewrite_mode = decision.mode_for("rewrite_gate") if decision is not None else "off"
+    if decision is not None and rewrite_mode != "off":
+        try:
+            gate = await decision.rewrite(query)
+        except Exception as exc:  # noqa: BLE001 - gates must never break expansion
+            logger.warning("Rewrite decision gate failed open: %s", type(exc).__name__)
+            gate = None
+        if gate is not None and gate.probability is not None:
+            logger.info(
+                "Rewrite gate: p(self-contained)=%.3f status=%s mode=%s",
+                gate.probability,
+                gate.status,
+                rewrite_mode,
+            )
+        if (
+            gate is not None
+            and rewrite_mode == "enforce"
+            and gate.acted(decision.config.threshold_skip)
+        ):
+            return [query], "skipped"
 
     timeout = timeout_s or get_openviking_config().retrieval.recall_intent_timeout_s
     try:

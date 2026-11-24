@@ -1377,6 +1377,48 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 
 查询扩展需要传入有内容的 `session_id` 并启用意图分析，重写需要传入 `rewrite`。这些模型调用受各自超时限制；失败后回退到未扩展的查询或未重写的结果。
 
+#### retrieval.decision
+
+可选的检索决策门，由 System One 端点提供判断。默认关闭，失败时放行。`mode`
+决定是否应用判断：
+
+- `off`（默认）：不运行。
+- `shadow`：运行但不改变输出；输入门与后置过滤的判断记录在 `stats.decision`，重写判断写入日志。用于在真实流量上校准阈值。
+- `enforce`：输入门高置信度判定“自包含”时跳过检索，重写门高置信度时跳过规划，后置过滤高置信度判定不相关时丢弃候选。
+
+```json
+{
+  "retrieval": {
+    "decision": {
+      "enabled": false,
+      "mode": "off",
+      "api_base": "http://127.0.0.1:<port>",
+      "api_key": "<systemone-api-key>",
+      "models": {
+        "input_gate": "<decision-model-id>",
+        "rewrite_gate": "<decision-model-id>",
+        "post_recall": "<decision-model-id>"
+      },
+      "threshold_skip": 0.85,
+      "threshold_drop": 0.9,
+      "timeout_s": 2.0
+    }
+  }
+}
+```
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `enabled` | bool | 总开关。需同时设置 `mode` 为 `shadow` 或 `enforce`；`enabled: true` 且 `mode: off` 不会生效。 |
+| `mode` | `off`/`shadow`/`enforce` | 仅计算（`shadow`）或应用（`enforce`）判断。默认 `off`。 |
+| `api_base` / `api_key` | str | System One 端点与 Bearer 密钥。 |
+| `models` | object | `input_gate`、`rewrite_gate`、`post_recall` 模型 ID，启用时必填。 |
+| `threshold_skip` | float | 输入/重写门在 `enforce` 下达到该概率即跳过。 |
+| `threshold_drop` | float | 候选不相关概率达到该值时被丢弃。 |
+| `timeout_s` | float | 单次门调用超时；超时按放行处理。 |
+
+当重排实际对候选池打分时会跳过后置过滤，避免重复打分。图像查询和带过滤条件的请求不使用输入门；`dedup_turns > 0` 的请求会跳过输入门，以保证会话/去重簿记仍会执行。输入门在 `enforce` 下跳过检索时会同时跳过该轮的查询扩展（`stats.query_expansion` 为 `"skipped"`）。这些门作用于上下文装配（`mode="context"`）；普通 `search()`/`find()` 路径不变。
+
 ### grep
 
 Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，不支持请求级别覆盖。
