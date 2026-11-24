@@ -1446,6 +1446,43 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 
 当重排实际对候选池打分时会跳过后置过滤，避免重复打分。图像查询和带过滤条件的请求不使用输入门；`dedup_turns > 0` 的请求会跳过输入门，以保证会话/去重簿记仍会执行。输入门在 `enforce` 下跳过检索时会同时跳过该轮的查询扩展（`stats.query_expansion` 为 `"skipped"`）。这些门作用于上下文装配（`mode="context"`）；普通 `search()`/`find()` 路径不变。
 
+#### retrieval.strategy_decision
+
+按查询选择命名检索策略配置的可选策略层。决策模型只负责挑选配置名；每个配置的 `search_type` 与 `rerank` 偏好都在此处定义。配置使用已实现的两种检索类型：`semantic` 与 `keywords`。它会替换默认的 `semantic` 检索类型，但显式的 `keywords` 请求在 `respect_explicit` 为 `true` 时保留。默认关闭且失败放行：出错或置信度不足时使用 `fallback` 配置（若配置），否则请求保持不变。
+
+```json
+{
+  "retrieval": {
+    "strategy_decision": {
+      "enabled": false,
+      "api_base": "http://127.0.0.1:<port>",
+      "api_key": "<systemone-api-key>",
+      "model": "<decision-model-id>",
+      "min_confidence": 0.8,
+      "timeout_s": 2.0,
+      "profiles": {
+        "semantic": { "search_type": "semantic", "rerank": true },
+        "keywords": { "search_type": "keywords", "rerank": false }
+      },
+      "fallback": "semantic",
+      "respect_explicit": true
+    }
+  }
+}
+```
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `enabled` | bool | 总开关，默认关闭。 |
+| `api_base` / `api_key` / `model` | str | System One 端点、Bearer 密钥与决策模型 ID，启用时必填。 |
+| `profiles` | object | 模型可选的命名配置；每项包含 `search_type` 与 `rerank`。 |
+| `fallback` | str | 决策不可用时使用的配置，必须是已配置的项；省略时失败不改动请求。 |
+| `respect_explicit` | bool | 保留显式的 `keywords` 检索类型而不覆盖。默认 `true`。显式的 `semantic` 与默认值无法区分，可能被覆盖。 |
+| `min_confidence` | float | 选定配置的最低置信度。 |
+| `timeout_s` | float | 单次请求超时。 |
+
+上下文装配会在 `stats.strategy_decision` 中报告所选配置。`rerank` 偏好作用于上下文装配；列表 `search()` 路径只应用所选 `search_type`，`find()` 不变。
+
 ### grep
 
 Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，不支持请求级别覆盖。
