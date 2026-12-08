@@ -1,4 +1,4 @@
-// GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
+// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.
 /**
  * Shared config shaping for the stdio MCP proxy entrypoints.
  *
@@ -260,6 +260,7 @@ export function toMcpProxyConfig(cfg, {
     baseUrl: cfg.baseUrl,
     mcpUrl: cfg.mcpUrl,
     apiKey: cfg.apiKey,
+    extraHeaders: cfg.extraHeaders,
     account: cfg.account,
     user: cfg.user,
     sendIdentityHeaders: cfg.sendIdentityHeaders,

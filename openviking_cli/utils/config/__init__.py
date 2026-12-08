@@ -54,7 +54,7 @@ from .consts import (
 )
 from .decision_config import DecisionConfig, DecisionModels
 from .embedding_config import EmbeddingConfig
-from .expiry_config import ExpiryConfig, ExpiryRedisConfig
+from .expiry_config import ExpiryCacheConfig, ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig, GitLocalConfig, GitS3Config
 from .glob_config import GlobConfig, GlobEngine
 from .grep_config import GrepConfig, GrepEngine
@@ -159,8 +159,9 @@ __all__ = [
     "StrategyDecisionConfig",
     "StrategyProfile",
     "RulesConfig",
+    "ExpiryCacheConfig",
     "ExpiryConfig",
-    "ExpiryRedisConfig",
+    "ExpirySQLiteConfig",
     "StorageConfig",
     "OpenGaussConfig",
     "VectorDBBackendConfig",

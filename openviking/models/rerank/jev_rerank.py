@@ -11,6 +11,7 @@ option and always compares the full candidate set.
 Speaks only the TypeSafe System One protocol. Vercel AI Gateway exposes a
 TypeSafe-compatible endpoint (https://ai-gateway.vercel.sh/typesafe/v1/systemone),
 so routing through Vercel is just a different api_base and model id.
+Set api_url to use a complete System One-compatible endpoint with a different path.
 
 Same interface as the other rerank clients:
 rerank_batch(query, documents) -> List[float]
@@ -25,12 +26,12 @@ from openviking.models.jev import (
     DEFAULT_SYSTEM_ONE_API_BASE,
     MODE_CHOICE,
     MODE_NOUL,
-    normalize_systemone_url,
     resolve_jev_target,
     validate_jev_probability,
 )
 from openviking.models.rerank.base import RerankBase
 from openviking_cli.utils import get_logger
+from openviking_cli.utils.jev import resolve_jev_api_url
 
 logger = get_logger(__name__)
 
@@ -137,6 +138,7 @@ class JevRerankClient(RerankBase):
         mode: str = MODE_NOUL,
         extra_headers: Optional[Dict[str, str]] = None,
         candidates_visible: bool = False,
+        api_url: Optional[str] = None,
     ):
         super().__init__()
         if mode not in (MODE_NOUL, MODE_CHOICE):
@@ -152,7 +154,7 @@ class JevRerankClient(RerankBase):
         self.model_name = model_name
         # Keep the resolved base alongside the endpoint for callers that read it.
         self.api_base = api_base.rstrip("/")
-        self.api_url = normalize_systemone_url(api_base)
+        self.api_url = resolve_jev_api_url(self.api_base, api_url)
         self.timeout = timeout
         self.log_payloads = log_payloads
         self.provider = "jev"
@@ -258,14 +260,15 @@ class JevRerankClient(RerankBase):
         """Create JevRerankClient from RerankConfig."""
         if not config or not config.is_available():
             return None
-        api_base, model, extra_headers = resolve_jev_target(config)
+        api_url, model, extra_headers = resolve_jev_target(config)
         return cls(
             api_key=config.api_key,
             model_name=model,
-            api_base=api_base,
+            api_base=config.api_base or DEFAULT_SYSTEM_ONE_API_BASE,
             timeout=config.timeout,
             log_payloads=config.log_payloads,
             mode=getattr(config, "mode", None) or MODE_NOUL,
             extra_headers=extra_headers,
             candidates_visible=config.candidates_visible,
+            api_url=api_url,
         )

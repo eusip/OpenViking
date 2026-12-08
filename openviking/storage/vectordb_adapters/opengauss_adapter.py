@@ -109,6 +109,20 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
 
     mode = "opengauss"
 
+    def prepare_upsert(self, data: Dict[str, Any]):
+        """Prepare one full record before taking its filesystem ACL lease."""
+        record = self._normalize_record_for_write(data)
+        return self.get_collection().prepare_upsert_data([record])
+
+    def upsert_prepared(self, prepared, acl_fields: Dict[str, Any]) -> list[str]:
+        from openviking.storage.acl import ACL_CONTEXT_FIELDS
+
+        if set(acl_fields) - ACL_CONTEXT_FIELDS:
+            raise ValueError("Prepared upsert can only overlay ACL fields")
+        collection = self.get_collection()
+        collection.upsert_prepared_data(prepared, self._normalize_record_for_write(acl_fields))
+        return [record[0] for record in prepared.records]
+
     def __init__(
         self,
         collection_name: str,
@@ -198,6 +212,10 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
     USE_CONTENT_FIELD = True
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
+
+    @property
+    def supports_event_time_decay(self) -> bool:
+        return not self._distributed
 
     def query(self, *, advance: Optional[Dict[str, Any]] = None, **kwargs):
         from .opengauss.retrieval import _parse_time_decay, _validate_search_parameters

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Watch store contracts on File, MySQL and PostgreSQL.
+"""Watch store contracts on File, SQLite, MySQL and PostgreSQL.
 
 In file mode every simulated node shares the one process's store. Set
 OPENVIKING_WATCH_MYSQL_PARAMS to a JSON object of connection parameters for
@@ -26,6 +26,7 @@ from openviking.resource.watch_store import WatchStore
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.resource.watch_store_mysql import MySQLWatchStore
 from openviking.resource.watch_store_postgres import PostgresWatchStore
+from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import (
     PermissionDeniedError,
     WatchAuthority,
@@ -53,13 +54,18 @@ def _mysql_connection(params):
     return pymysql.connect(**values, charset="utf8mb4", autocommit=True)
 
 
-@pytest_asyncio.fixture(params=["file", "mysql", "postgres"])
+@pytest_asyncio.fixture(params=["file", "sqlite", "mysql", "postgres"])
 async def make_store(request, tmp_path):
     """Return a factory for stores sharing one database (one per simulated node)."""
     created: list[WatchStore] = []
     cleanup = None
     if request.param == "file":
         viking_fs = local_viking_fs(tmp_path / "agfs")
+    elif request.param == "sqlite":
+        params = {
+            "path": str(tmp_path / "watch.db"),
+            "credential_encryption_key": ENCRYPTION_KEY,
+        }
     elif request.param == "mysql":
         if not MYSQL_PARAMS:
             pytest.skip("OPENVIKING_WATCH_MYSQL_PARAMS is not configured")
@@ -127,7 +133,11 @@ async def make_store(request, tmp_path):
                 return created[0]
             store: WatchStore = FileWatchStore(viking_fs)
         else:
-            cls = MySQLWatchStore if request.param == "mysql" else PostgresWatchStore
+            cls = {
+                "mysql": MySQLWatchStore,
+                "postgres": PostgresWatchStore,
+                "sqlite": SQLiteWatchStore,
+            }[request.param]
             store = cls(service_name=service_name, params={**params, **overrides})
         await store.initialize()
         created.append(store)
@@ -162,7 +172,7 @@ async def create(store, uri="viking://resources/a", *, initial_run_id=None, due=
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("make_store", ["mysql", "postgres"], indirect=True)
+@pytest.mark.parametrize("make_store", ["sqlite", "mysql", "postgres"], indirect=True)
 async def test_sql_duplicate_watch_id_reports_conflict_without_overwriting(store):
     task = await create(store, task_id="duplicate-id")
     with pytest.raises(ConflictError, match="already exists"):
@@ -173,11 +183,13 @@ async def test_sql_duplicate_watch_id_reports_conflict_without_overwriting(store
 
 @pytest.mark.parametrize("violation", ["not_null", "check"])
 @pytest.mark.asyncio
-@pytest.mark.parametrize("make_store", ["mysql", "postgres"], indirect=True)
+@pytest.mark.parametrize("make_store", ["sqlite", "mysql", "postgres"], indirect=True)
 async def test_sql_create_preserves_nonduplicate_constraint_error(store, violation):
     from sqlalchemy import text
     from sqlalchemy.exc import IntegrityError, OperationalError
 
+    if store.provider == "sqlite" and violation == "check":
+        pytest.skip("SQLite CHECK constraints must be defined before table creation")
     task = WatchTask(
         task_id="invalid-id",
         path="https://example.org/doc",
@@ -209,6 +221,8 @@ async def test_sql_create_preserves_nonduplicate_constraint_error(store, violati
         await store.create_task(task)
     if store.provider == "postgres":
         assert raised.value.orig.sqlstate == ("23502" if violation == "not_null" else "23514")
+    elif store.provider == "sqlite":
+        assert "NOT NULL constraint failed" in str(raised.value.orig)
     else:
         assert raised.value.orig.args[0] == (1048 if violation == "not_null" else 3819)
     assert await store.get_task(task.task_id) is None
@@ -452,13 +466,14 @@ async def test_deactivate_idle_skips_occupied_and_moved_watches(store):
 
 
 @pytest.mark.asyncio
-async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
+@pytest.mark.parametrize("status", ["completed", "failed"])
+async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store, status):
     task = await create(
         store, initial_run_id="run-1", auth_state=CONNECTOR_AUTH, connector_states={"cursor": 1}
     )
 
     result = WatchRunResult(
-        status="completed",
+        status=status,
         execution_task_id="run-1",
         connector_states={"cursor": 2},
         has_connector_states=True,
@@ -474,7 +489,7 @@ async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
 
     state = await store.get_state(task.task_id)
     assert state.current_run_id is None
-    assert state.task.last_status == "completed"
+    assert state.task.last_status == status
     assert state.task.last_task_id == "run-1"
     assert state.task.connector_states == {"cursor": 2}
     expected = state.task.last_execution_time.timestamp() + 60
@@ -496,7 +511,7 @@ async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
 
     state = await store.get_state(task.task_id)
     assert state.current_run_id == "run-2"
-    assert state.task.last_status == "completed"
+    assert state.task.last_status == status
 
 
 @pytest.mark.asyncio
@@ -605,8 +620,8 @@ async def test_scan_pages_do_not_lose_due_or_running_watches(store):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("make_store", ["mysql", "postgres"], indirect=True)
-async def test_mysql_running_scan_does_not_decrypt_private_state(make_store):
+@pytest.mark.parametrize("make_store", ["sqlite", "mysql", "postgres"], indirect=True)
+async def test_sql_running_scan_does_not_decrypt_private_state(make_store):
     first = await make_store()
     task = await create(
         first,
@@ -700,7 +715,7 @@ async def test_move_rejects_incomplete_explicit_task_selection(store):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("make_store", ["mysql"], indirect=True)
+@pytest.mark.parametrize("make_store", ["sqlite", "mysql", "postgres"], indirect=True)
 async def test_service_names_partition_rows(make_store):
     first = await make_store()
     other = await make_store("other-service")

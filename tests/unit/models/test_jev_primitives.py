@@ -73,18 +73,27 @@ def test_normalize_is_idempotent():
 
 
 def test_resolve_jev_target_unset_base_uses_default():
-    config = SimpleNamespace(api_base=None, model=None, extra_headers=None)
-    api_base, model, headers = resolve_jev_target(config)
-    assert api_base == DEFAULT_SYSTEM_ONE_API_BASE
+    config = SimpleNamespace(api_base=None, api_url=None, model=None, extra_headers=None)
+    api_url, model, headers = resolve_jev_target(config)
+    assert api_url == f"{DEFAULT_SYSTEM_ONE_API_BASE}/v1/systemone"
     assert model == "jev-latest"
     assert headers == {}
 
 
 def test_resolve_jev_target_explicit_empty_base_is_not_defaulted():
     # An explicit empty base must not be replaced with the default host; the
-    # client's normalizer rejects it instead of sending the key elsewhere.
-    config = SimpleNamespace(api_base="", model=None, extra_headers=None)
-    api_base, _, _ = resolve_jev_target(config)
-    assert api_base == ""
+    # resolver rejects it instead of sending the key elsewhere.
+    config = SimpleNamespace(api_base="", api_url=None, model=None, extra_headers=None)
     with pytest.raises(ValueError, match="must not be empty"):
-        normalize_systemone_url(api_base)
+        resolve_jev_target(config)
+
+
+def test_resolve_jev_target_explicit_api_url_wins_unchanged():
+    config = SimpleNamespace(
+        api_base="https://ignored.example.com",
+        api_url="https://host/custom/systemone?tenant=1",
+        model=None,
+        extra_headers=None,
+    )
+    api_url, _, _ = resolve_jev_target(config)
+    assert api_url == "https://host/custom/systemone?tenant=1"
